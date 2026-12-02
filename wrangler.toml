@@ -1,5 +1,5 @@
 name = "kwalain"
-main = "src/index.js"
+main = "index.html"
 compatibility_date = "2026-12-01"
 
 [[d1_databases]]
