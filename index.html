@@ -228,11 +228,10 @@ body.in .hero{min-height:clamp(150px,34vh,300px)}
 <div class="gate" aria-hidden="true"><svg viewBox="0 0 84 84" fill="none" stroke="#c2a15e" stroke-width="1.5"><circle cx="42" cy="42" r="38" stroke="#fff" stroke-width="2"/><circle cx="42" cy="42" r="30" stroke-dasharray="3 6"/><path d="M42 12l5 25 25 5-25 5-5 25-5-25-25-5 25-5z" fill="#fff" fill-opacity=".8"/></svg>Opening the archive&hellip;</div>
 <header><div class="hero"><svg class="crest" viewBox="0 0 44 44" fill="none" stroke="#c2a15e" stroke-width="1.4"><circle cx="22" cy="22" r="19" stroke="#fff" stroke-width="2"/><path d="M22 6l4 12 12 4-12 4-4 12-4-12-12-4 12-4z" fill="#fff" fill-opacity=".85"/></svg><div class="bar"><h1>Personal Show Watchlist</h1><div id="who"></div></div><p class="tag">Recommendation system &middot; Track every show. Remember every episode.</p></div></header>
 <nav id="nav"></nav>
-<main><div id="msg"></div><div id="view">Loading…</div><p class="note">Data is saved to your Cloudflare D1 database.</p></main>
+<main><div id="msg"></div><div id="view">Loading…</div><p class="note">Data is saved in this browser on this device.</p></main>
 <script>
 var DB=null,user=null,tab='show',mode='login';
-var COLL={user:'users',show:'shows',genre:'genres',show_genre:'show_genre',watchlist:'watchlist',history:'watch_history',rec:'recommendations',character:'characters'};
-var auth={hasAccounts:false};
+var COLL={user:'users',show:'shows',genre:'genres',show_genre:'show_genre',watchlist:'watchlist',history:'watch_history',rec:'recommendations',character:'characters',accounts:'accounts'};
 var PK={user:'user_id',show:'show_id',genre:'genre_id',watchlist:'watchlist_id',history:'history_id',rec:'recommendation_id',character:'character_id'};
 var data={};Object.keys(COLL).forEach(function(k){data[k]=[]});
 var MEDIA=['Anime Series','Anime Movie','Animated Movie','Series','Movie'],STAT=['Plan to Watch','Watching','Completed','Dropped'],ROLE=['Lead','Supporting','Villain','Friend'];
@@ -264,7 +263,7 @@ function flash(t,err){document.getElementById('msg').innerHTML=t?'<div class="ms
 function nextId(k){return data[k].reduce(function(m,r){return Math.max(m,r[PK[k]]||0)},0)+1}
 function typing(){var a=document.activeElement&&document.activeElement.tagName;return a=='INPUT'||a=='SELECT'}
 async function sha(s){var b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('watchlist:'+s));return Array.from(new Uint8Array(b)).map(function(x){return x.toString(16).padStart(2,'0')}).join('')}
-async function put(k,id,obj){try{await DB.collection(COLL[k]).doc(String(id)).set(obj);return true}catch(e){flash('Could not save. Check your connection and sign in again.',true);return false}}
+async function put(k,id,obj){try{await DB.collection(COLL[k]).doc(String(id)).set(obj);return true}catch(e){flash('Could not save. You may need Contributor access to this page.',true);return false}}
 function subscribe(){Object.keys(COLL).forEach(function(k){
   DB.collection(COLL[k]).onSnapshot(function(s){data[k]=s.docs.map(function(d){return d.data()});if(!typing())render()},function(){flash('Could not read the database.',true)})})}
 function nm(kind,id){
@@ -274,20 +273,17 @@ function nav(){
   document.getElementById('nav').innerHTML=user?Object.keys(TABS).map(function(k){return '<button class="'+(k==tab?'on':'')+'" onclick="go(\''+k+'\')">'+TABS[k]+'</button>'}).join(''):'';
   document.getElementById('who').innerHTML=user?esc(user)+' <button class="out" onclick="logout()">Log out</button>':''}
 function go(t){tab=t;flash('');render()}
-function logout(){fetch('/api/logout',{method:'POST',credentials:'same-origin'}).catch(function(){});user=null;Object.keys(COLL).forEach(function(k){data[k]=[]});try{sessionStorage.removeItem('wl_user')}catch(e){}flash('');render()}
+function logout(){user=null;try{sessionStorage.removeItem('wl_user')}catch(e){}flash('');render()}
 function setMode(m){mode=m;flash('');render()}
 function login(u){user=u;if(window.wzCheer)setTimeout(function(){window.wzCheer('Welcome! \uD83D\uDC9C')},350);try{sessionStorage.setItem('wl_user',u)}catch(e){}}
-async function authCall(path,u,p){
-  try{var r=await fetch('/api/'+path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
-    var j=await r.json().catch(function(){return{}});return r.ok?{ok:true,user:j.user}:{ok:false,error:j.error}}
-  catch(e){return{ok:false,error:'Could not reach the server.'}}}
-async function doLogin(e){e.preventDefault();var u=val('u').toLowerCase(),r=await authCall('login',u,document.getElementById('p').value);
-  if(!r.ok){flash(r.error||'Wrong username or password.',true);return}login(r.user);auth.hasAccounts=true;DB.refresh();flash('');render()}
+async function doLogin(e){e.preventDefault();var u=val('u').toLowerCase(),h=await sha(u+':'+document.getElementById('p').value);
+  var a=data.accounts.find(function(x){return x.username==u&&x.hash==h});
+  if(!a){flash('Wrong username or password.',true);return}login(u);flash('');render()}
 async function doRegister(e){e.preventDefault();var u=val('u').toLowerCase(),p=document.getElementById('p').value;
   if(p.length<6){flash('Use a password with at least 6 characters.',true);return}
-  var r=await authCall('register',u,p);
-  if(!r.ok){flash(r.error||'Could not create the account.',true);return}
-  login(r.user);auth.hasAccounts=true;DB.refresh();flash('Account created.');render()}
+  if(data.accounts.some(function(x){return x.username==u})){flash('That username is taken.',true);return}
+  var ok=await DB.collection(COLL.accounts).doc(u).set({username:u,hash:await sha(u+':'+p)}).then(function(){return true},function(){flash('Could not create the account.',true);return false});
+  if(ok){login(u);flash('Account created.');render()}}
 function field(f){
   var id='f_'+f[0],req=f[3]?' required':'',h='<label class="f">'+esc(f[1]);
   if(f[2]=='sel'){h+='<select id="'+id+'"'+req+'><option value="">Choose…</option>'+data[f[4]].map(function(r){return '<option value="'+r[PK[f[4]]]+'">'+esc(nm(f[4],r[PK[f[4]]]))+'</option>'}).join('')+'</select>'}
@@ -314,7 +310,7 @@ async function sample(){
   try{for(var i=0;i<G.length;i++)await DB.collection(COLL.genre).doc(String(i+1)).set({genre_id:i+1,genre_name:G[i]});
    for(var j=0;j<S.length;j++){var s=S[j];await DB.collection(COLL.show).doc(String(j+1)).set({show_id:j+1,title:s[0],release_year:s[1],country:s[2],media_type:s[3],description:s[4]});
     for(var k=0;k<s[5].length;k++)await DB.collection(COLL.show_genre).doc((j+1)+'_'+s[5][k]).set({show_id:j+1,genre_id:s[5][k]})}
-   flash('Sample shows loaded.')}catch(e){flash('Could not save. Check your connection and sign in again.',true)}}
+   flash('Sample shows loaded.')}catch(e){flash('Could not save. You may need Contributor access to this page.',true)}}
 function cell(t,r,c){
   if(c[0]=='_genres')return esc(data.show_genre.filter(function(x){return x.show_id==r.show_id}).map(function(x){return nm('genre',x.genre_id)}).join(', '));
   if(c[2])return esc(nm(c[2],r[c[0]]));
@@ -340,8 +336,8 @@ function dash(){
   return h}
 function render(){
   nav();var el=document.getElementById('view'),v='';
-  if(!DB){el.innerHTML='<p>Could not connect to the database. Check your connection and reload.</p>';return}
-  if(!user){var first=!auth.hasAccounts,reg=first||mode=='register';
+  if(!DB){el.innerHTML='<p>This system needs a signed-in Claude session to reach its database. Sign in to Claude and reopen this page.</p>';return}
+  if(!user){var first=data.accounts.length==0,reg=first||mode=='register';
     v='<div class="login"><div class="tabs"><button class="tab'+(reg?'':' on')+'"'+(first?' disabled':'')+' onclick="setMode(\'login\')">Log in</button><button class="tab'+(reg?' on':'')+'" onclick="setMode(\'register\')">Sign up</button></div><h2>'+(reg?'Create your account':'Welcome back')+'</h2>'+(first?'<p class="note">No accounts yet. Create the first one.</p>':'')+
       '<form onsubmit="'+(reg?'doRegister':'doLogin')+'(event)"><input id="u" placeholder="Username" autocomplete="username" required><input id="p" type="password" placeholder="Password" autocomplete="current-password" required><button>'+(reg?'Create account':'Log in')+'</button></form>'+
       (first?'':'<p class="note">'+(reg?'Have an account? <button class="link" onclick="setMode(\'login\')">Log in</button>':'New here? <button class="link" onclick="setMode(\'register\')">Create an account</button>')+'</p>')+'</div>';
@@ -362,35 +358,21 @@ function render(){
   }
   if(el.dataset.last!==v){el.innerHTML=v;el.dataset.last=v}
 }
-function makeD1DB(){
-  var subs={},failing={},timer=null;
-  function api(path,opt){opt=opt||{};opt.credentials='same-origin';return fetch('/api/'+path,opt)}
-  function snap(rows){return{docs:rows.map(function(r){return{id:'',data:function(){return r}}})}}
-  async function pull(n){
-    try{var r=await api('data/'+n);
-      if(r.status==401){return}
-      if(!r.ok)throw new Error('http '+r.status);
-      var rows=await r.json();failing[n]=false;
-      (subs[n]||[]).forEach(function(s){s.ok(snap(rows))})
-    }catch(e){if(!failing[n]){failing[n]=true;(subs[n]||[]).forEach(function(s){if(s.err)s.err(e)})}}}
-  function pullAll(){return Promise.all(Object.keys(subs).map(pull))}
-  return{
-    refresh:pullAll,
-    collection:function(n){return{
-      doc:function(id){return{set:async function(obj){
-        var r=await api('data/'+n+'/'+encodeURIComponent(id),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
-        if(!r.ok){var j=await r.json().catch(function(){return{}});throw new Error(j.error||('http '+r.status))}
-        await pull(n)}}},
-      onSnapshot:function(ok,err){(subs[n]=subs[n]||[]).push({ok:ok,err:err});
-        if(!timer)timer=setInterval(function(){if(user&&!document.hidden)pullAll()},15000);
-        if(user)pull(n)}
-    }}}
+function makeLocalDB(){
+  var KEY='watchlist_db_v1',store={},subs={};
+  try{store=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){store={}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(store))}catch(e){}}
+  function snap(n){var c=store[n]||{};return{docs:Object.keys(c).map(function(id){return{id:id,data:function(){return c[id]}}})}}
+  function emit(n){(subs[n]||[]).forEach(function(cb){cb(snap(n))})}
+  return{collection:function(n){return{
+    doc:function(id){return{set:function(obj){store[n]=store[n]||{};store[n][id]=obj;save();emit(n);return Promise.resolve()}}},
+    onSnapshot:function(cb){(subs[n]=subs[n]||[]).push(cb);setTimeout(function(){cb(snap(n))},0)}
+  }}}
 }
 (async function(){
-  DB=makeD1DB();
-  try{var r=await fetch('/api/me',{credentials:'same-origin'}),j=await r.json();auth.hasAccounts=!!j.hasAccounts;user=j.user||null}
-  catch(e){flash('Could not reach the server.',true)}
-  subscribe();render();
+  try{user=sessionStorage.getItem('wl_user')}catch(e){}
+  DB=makeLocalDB();
+  if(DB)subscribe();render();
 })();
 </script><script>
 (function(){
