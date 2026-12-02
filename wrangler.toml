@@ -1,0 +1,10 @@
+[[d1_databases]]
+binding = "DB"
+database_name = "prax"
+database_id = "95657543-cd62-48ea-b1bb-79e38d316011"
+npx wrangler d1 export prax --local --no-schema --output=data.sql
+npx wrangler d1 execute prax --remote --file=./schema.sql
+npx wrangler d1 export prax --local --no-data --output=schema.sql
+npx wrangler d1 execute prax --remote --file=schema.sql
+npx wrangler d1 execute prax --remote --file=data.sql
+npx wrangler d1 execute prax --remote --command "SELECT * FROM user"
